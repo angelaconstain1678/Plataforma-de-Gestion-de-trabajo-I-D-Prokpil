@@ -1,0 +1,10 @@
+node_modules
+.git
+.vscode
+.idea
+*.log
+.DS_Store
+README.md
+DATABASE_SCHEMA.md
+GUIA_DE_USO.md
+DEPLOYMENT.md
