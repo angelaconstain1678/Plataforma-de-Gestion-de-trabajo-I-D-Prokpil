@@ -1,4 +1,4 @@
-import { User, Briefcase, Settings } from 'lucide-react';
+import { User, Briefcase, Settings, BarChart3, Users } from 'lucide-react';
 import useStore from '../store/useStore';
 
 const Header = ({ view, setView }) => {
@@ -8,6 +8,8 @@ const Header = ({ view, setView }) => {
     const newRole = e.target.value;
     await switchUserRole(newRole);
   };
+
+  const isDirector = currentUser?.role === 'director';
 
   return (
     <header className="bg-white shadow-md border-b border-gray-200">
@@ -33,6 +35,18 @@ const Header = ({ view, setView }) => {
             {/* Navegación */}
             <nav className="hidden md:flex gap-2">
               <button
+                onClick={() => setView('dashboard')}
+                className={`px-4 py-2 rounded-lg font-medium transition-all flex items-center gap-2 ${
+                  view === 'dashboard'
+                    ? 'bg-primary-100 text-primary-700'
+                    : 'text-gray-600 hover:bg-gray-100'
+                }`}
+              >
+                <BarChart3 className="w-4 h-4" />
+                Dashboard
+              </button>
+
+              <button
                 onClick={() => setView('projects')}
                 className={`px-4 py-2 rounded-lg font-medium transition-all flex items-center gap-2 ${
                   view === 'projects'
@@ -43,6 +57,20 @@ const Header = ({ view, setView }) => {
                 <Briefcase className="w-4 h-4" />
                 Proyectos
               </button>
+
+              {isDirector && (
+                <button
+                  onClick={() => setView('users')}
+                  className={`px-4 py-2 rounded-lg font-medium transition-all flex items-center gap-2 ${
+                    view === 'users'
+                      ? 'bg-primary-100 text-primary-700'
+                      : 'text-gray-600 hover:bg-gray-100'
+                  }`}
+                >
+                  <Users className="w-4 h-4" />
+                  Usuarios
+                </button>
+              )}
             </nav>
 
             {/* Selector de rol (modo demo) */}

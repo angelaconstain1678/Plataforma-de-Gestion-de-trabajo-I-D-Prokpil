@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { X } from 'lucide-react';
 import useStore from '../store/useStore';
 
-const CreateActivityModal = ({ isOpen, onClose, initialStatus = 'pending' }) => {
+const CreateActivityModal = ({ isOpen, onClose, sectionId, initialStatus = 'pending' }) => {
   const { createActivity, users } = useStore();
 
   const [formData, setFormData] = useState({
@@ -44,6 +44,7 @@ const CreateActivityModal = ({ isOpen, onClose, initialStatus = 'pending' }) => 
     try {
       const activityData = {
         ...formData,
+        section_id: sectionId,
         estimated_hours: formData.estimated_hours ? parseFloat(formData.estimated_hours) : null,
       };
 

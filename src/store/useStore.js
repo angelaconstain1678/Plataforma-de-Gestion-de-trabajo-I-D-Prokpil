@@ -1,23 +1,27 @@
 import { create } from 'zustand';
 import { nanoid } from 'nanoid';
-import * as db from '../lib/db';
+import * as db from '../lib/dbV2';
 
 /**
- * Store principal de la aplicación usando Zustand
- * Maneja el estado global de usuarios, proyectos y actividades
+ * Store principal de la aplicación V2 usando Zustand
+ * Maneja el estado global con la nueva estructura jerárquica:
+ * Proyecto → Sección → Actividad → Tarea → Entregable
  */
 const useStore = create((set, get) => ({
   // ============================================================================
   // ESTADO
   // ============================================================================
 
-  // Usuario actual (simulado)
   currentUser: null,
 
   // Datos
   users: [],
   projects: [],
   activities: [],
+  sections: [],
+
+  // Dashboard stats
+  dashboardStats: null,
 
   // UI State
   isLoading: false,
@@ -60,6 +64,45 @@ const useStore = create((set, get) => ({
     }
   },
 
+  updateUser: async (id, updates) => {
+    try {
+      await db.updateUser(id, updates);
+      await get().loadUsers();
+
+      const { currentUser } = get();
+      if (currentUser?.id === id) {
+        const updatedUser = await db.getUser(id);
+        set({ currentUser: updatedUser });
+      }
+    } catch (error) {
+      set({ error: error.message });
+      throw error;
+    }
+  },
+
+  deleteUser: async (id) => {
+    try {
+      await db.deleteUser(id);
+      await get().loadUsers();
+    } catch (error) {
+      set({ error: error.message });
+      throw error;
+    }
+  },
+
+  // ============================================================================
+  // ACCIONES - DASHBOARD
+  // ============================================================================
+
+  loadDashboardStats: async () => {
+    try {
+      const stats = await db.getDashboardStats();
+      set({ dashboardStats: stats });
+    } catch (error) {
+      set({ error: error.message });
+    }
+  },
+
   // ============================================================================
   // ACCIONES - PROYECTOS
   // ============================================================================
@@ -74,12 +117,13 @@ const useStore = create((set, get) => ({
     }
   },
 
-  selectProject: (projectId) => {
+  selectProject: async (projectId) => {
     const { projects } = get();
     const project = projects.find(p => p.id === projectId);
     set({ selectedProject: project });
     if (project) {
-      get().loadActivitiesByProject(projectId);
+      await get().loadActivitiesByProject(projectId);
+      await get().loadSectionsByProject(projectId);
     }
   },
 
@@ -93,6 +137,7 @@ const useStore = create((set, get) => ({
         status: 'active',
       });
       await get().loadProjects();
+      await get().loadDashboardStats();
       set({ isLoading: false });
       return id;
     } catch (error) {
@@ -105,11 +150,11 @@ const useStore = create((set, get) => ({
     try {
       await db.updateProject(id, updates);
       await get().loadProjects();
+      await get().loadDashboardStats();
 
-      // Actualizar proyecto seleccionado si es el que se editó
       const { selectedProject } = get();
       if (selectedProject?.id === id) {
-        get().selectProject(id);
+        await get().selectProject(id);
       }
     } catch (error) {
       set({ error: error.message });
@@ -121,11 +166,76 @@ const useStore = create((set, get) => ({
     try {
       await db.deleteProject(id);
       await get().loadProjects();
+      await get().loadDashboardStats();
 
-      // Limpiar proyecto seleccionado si era el eliminado
       const { selectedProject } = get();
       if (selectedProject?.id === id) {
-        set({ selectedProject: null, activities: [] });
+        set({ selectedProject: null, activities: [], sections: [] });
+      }
+    } catch (error) {
+      set({ error: error.message });
+      throw error;
+    }
+  },
+
+  // ============================================================================
+  // ACCIONES - SECCIONES
+  // ============================================================================
+
+  loadSectionsByProject: async (projectId) => {
+    try {
+      const sections = await db.getSectionsByProject(projectId);
+      set({ sections });
+    } catch (error) {
+      set({ error: error.message });
+    }
+  },
+
+  createSection: async (sectionData) => {
+    try {
+      const id = nanoid();
+      const { selectedProject } = get();
+
+      await db.createSection({
+        id,
+        ...sectionData,
+      });
+
+      if (selectedProject) {
+        await get().loadSectionsByProject(selectedProject.id);
+        await get().loadProjects();
+        await get().loadDashboardStats();
+      }
+      return id;
+    } catch (error) {
+      set({ error: error.message });
+      throw error;
+    }
+  },
+
+  updateSection: async (id, updates) => {
+    try {
+      await db.updateSection(id, updates);
+      const { selectedProject } = get();
+      if (selectedProject) {
+        await get().loadSectionsByProject(selectedProject.id);
+        await get().loadProjects();
+      }
+    } catch (error) {
+      set({ error: error.message });
+      throw error;
+    }
+  },
+
+  deleteSection: async (id) => {
+    try {
+      await db.deleteSection(id);
+      const { selectedProject } = get();
+      if (selectedProject) {
+        await get().loadSectionsByProject(selectedProject.id);
+        await get().loadActivitiesByProject(selectedProject.id);
+        await get().loadProjects();
+        await get().loadDashboardStats();
       }
     } catch (error) {
       set({ error: error.message });
@@ -153,12 +263,13 @@ const useStore = create((set, get) => ({
 
       const id = nanoid();
 
-      // Obtener el último order_index para este estado
-      const activities = await db.getActivitiesByStatus(
-        selectedProject.id,
-        activityData.status || 'pending'
-      );
-      const order_index = activities.length;
+      if (!activityData.section_id) {
+        throw new Error('Se requiere una sección para crear la actividad');
+      }
+
+      const activities = await db.getActivitiesByProject(selectedProject.id);
+      const statusActivities = activities.filter(a => a.status === activityData.status);
+      const order_index = statusActivities.length;
 
       await db.createActivity({
         id,
@@ -168,7 +279,9 @@ const useStore = create((set, get) => ({
       });
 
       await get().loadActivitiesByProject(selectedProject.id);
-      await get().loadProjects(); // Actualizar progreso del proyecto
+      await get().loadSectionsByProject(selectedProject.id);
+      await get().loadProjects();
+      await get().loadDashboardStats();
       return id;
     } catch (error) {
       set({ error: error.message });
@@ -183,7 +296,9 @@ const useStore = create((set, get) => ({
 
       if (selectedProject) {
         await get().loadActivitiesByProject(selectedProject.id);
-        await get().loadProjects(); // Actualizar progreso del proyecto
+        await get().loadSectionsByProject(selectedProject.id);
+        await get().loadProjects();
+        await get().loadDashboardStats();
       }
     } catch (error) {
       set({ error: error.message });
@@ -198,7 +313,9 @@ const useStore = create((set, get) => ({
 
       if (selectedProject) {
         await get().loadActivitiesByProject(selectedProject.id);
-        await get().loadProjects(); // Actualizar progreso del proyecto
+        await get().loadSectionsByProject(selectedProject.id);
+        await get().loadProjects();
+        await get().loadDashboardStats();
       }
     } catch (error) {
       set({ error: error.message });
@@ -206,37 +323,143 @@ const useStore = create((set, get) => ({
     }
   },
 
-  /**
-   * Mueve una actividad a otro estado (columna)
-   * Usado por el drag & drop
-   */
   moveActivity: async (activityId, newStatus, newIndex) => {
     try {
       const { activities, selectedProject } = get();
       if (!selectedProject) return;
 
-      // Obtener todas las actividades del nuevo estado
       const statusActivities = activities.filter(a => a.status === newStatus);
-
-      // Crear array de IDs en el nuevo orden
       const activityIds = statusActivities.map(a => a.id);
-      const activityToMove = activities.find(a => a.id === activityId);
 
-      // Remover la actividad de su posición actual si ya está en el array
       const currentIndex = activityIds.indexOf(activityId);
       if (currentIndex !== -1) {
         activityIds.splice(currentIndex, 1);
       }
 
-      // Insertar en la nueva posición
       activityIds.splice(newIndex, 0, activityId);
 
-      // Reordenar en la base de datos
-      await db.reorderActivities(selectedProject.id, newStatus, activityIds);
+      await db.updateActivity(activityId, { status: newStatus });
 
-      // Recargar datos
       await get().loadActivitiesByProject(selectedProject.id);
-      await get().loadProjects(); // Actualizar progreso si cambió de estado
+      await get().loadSectionsByProject(selectedProject.id);
+      await get().loadProjects();
+      await get().loadDashboardStats();
+    } catch (error) {
+      set({ error: error.message });
+      throw error;
+    }
+  },
+
+  // ============================================================================
+  // ACCIONES - TAREAS
+  // ============================================================================
+
+  createTask: async (taskData) => {
+    try {
+      const id = nanoid();
+      await db.createTask({
+        id,
+        ...taskData,
+      });
+
+      const { selectedProject } = get();
+      if (selectedProject) {
+        await get().loadActivitiesByProject(selectedProject.id);
+        await get().loadSectionsByProject(selectedProject.id);
+        await get().loadProjects();
+        await get().loadDashboardStats();
+      }
+      return id;
+    } catch (error) {
+      set({ error: error.message });
+      throw error;
+    }
+  },
+
+  updateTask: async (id, updates) => {
+    try {
+      await db.updateTask(id, updates);
+
+      const { selectedProject } = get();
+      if (selectedProject) {
+        await get().loadActivitiesByProject(selectedProject.id);
+        await get().loadSectionsByProject(selectedProject.id);
+        await get().loadProjects();
+        await get().loadDashboardStats();
+      }
+    } catch (error) {
+      set({ error: error.message });
+      throw error;
+    }
+  },
+
+  deleteTask: async (id) => {
+    try {
+      await db.deleteTask(id);
+
+      const { selectedProject } = get();
+      if (selectedProject) {
+        await get().loadActivitiesByProject(selectedProject.id);
+        await get().loadSectionsByProject(selectedProject.id);
+        await get().loadProjects();
+        await get().loadDashboardStats();
+      }
+    } catch (error) {
+      set({ error: error.message });
+      throw error;
+    }
+  },
+
+  toggleTask: async (taskId, userId) => {
+    try {
+      const task = await db.getTask(taskId);
+      if (!task) throw new Error('Task not found');
+
+      if (task.is_completed) {
+        await db.uncompleteTask(taskId);
+      } else {
+        await db.completeTask(taskId, userId);
+      }
+
+      const { selectedProject } = get();
+      if (selectedProject) {
+        await get().loadActivitiesByProject(selectedProject.id);
+        await get().loadSectionsByProject(selectedProject.id);
+        await get().loadProjects();
+        await get().loadDashboardStats();
+      }
+    } catch (error) {
+      set({ error: error.message });
+      throw error;
+    }
+  },
+
+  // ============================================================================
+  // ACCIONES - ENTREGABLES
+  // ============================================================================
+
+  uploadDeliverable: async (file, activityId, taskId, userId, description) => {
+    try {
+      const result = await db.uploadDeliverable(file, activityId, taskId, userId, description);
+      return result;
+    } catch (error) {
+      set({ error: error.message });
+      throw error;
+    }
+  },
+
+  approveDeliverable: async (deliverableId, userId) => {
+    try {
+      await db.approveDeliverable(deliverableId, userId);
+    } catch (error) {
+      set({ error: error.message });
+      throw error;
+    }
+  },
+
+  deleteDeliverable: async (id) => {
+    try {
+      await db.deleteDeliverable(id);
     } catch (error) {
       set({ error: error.message });
       throw error;
@@ -250,20 +473,18 @@ const useStore = create((set, get) => ({
   initializeApp: async () => {
     set({ isLoading: true, error: null });
     try {
-      // Inicializar base de datos
       await db.initDB();
 
-      // Cargar usuarios
       await get().loadUsers();
 
-      // Verificar si hay usuarios, si no, crear datos de ejemplo
       const { users } = get();
       if (users.length === 0) {
         await get().seedDatabase();
       }
 
-      // Establecer usuario actual (primer usuario o crear uno temporal)
-      const currentUser = users[0] || {
+      // Recargar usuarios después del seed
+      const { users: updatedUsers } = get();
+      const currentUser = updatedUsers[0] || {
         id: nanoid(),
         name: 'Usuario Demo',
         email: 'demo@prokpil.com',
@@ -271,14 +492,26 @@ const useStore = create((set, get) => ({
         avatar: '👤',
       };
 
-      if (!users[0]) {
+      if (!updatedUsers[0]) {
         await db.createUser(currentUser);
       }
 
       set({ currentUser });
 
-      // Cargar proyectos
       await get().loadProjects();
+      await get().loadDashboardStats();
+
+      // Migrar datos V1 si es necesario
+      try {
+        const activities = await db.getActivitiesByProject('p1');
+        const needsMigration = activities.some(a => !a.section_id);
+        if (needsMigration) {
+          await db.migrateFromV1toV2();
+          await get().loadProjects();
+        }
+      } catch {
+        // No hay datos para migrar, ignorar
+      }
 
       set({ isLoading: false });
     } catch (error) {
@@ -287,16 +520,13 @@ const useStore = create((set, get) => ({
     }
   },
 
-  /**
-   * Carga datos de ejemplo en la base de datos
-   */
   seedDatabase: async () => {
     try {
-      // Importar datos semilla
-      const { seedData } = await import('../data/seed');
-      await db.importData(seedData);
+      const { seedDataV2 } = await import('../data/seedV2');
+      await db.importData(seedDataV2);
       await get().loadUsers();
       await get().loadProjects();
+      await get().loadDashboardStats();
     } catch (error) {
       console.error('Error seeding database:', error);
     }

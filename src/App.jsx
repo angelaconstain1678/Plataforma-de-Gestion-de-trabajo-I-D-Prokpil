@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import useStore from './store/useStore';
 import Header from './components/Header';
+import Dashboard from './components/Dashboard';
 import ProjectList from './components/ProjectList';
 import ProjectBoard from './components/ProjectBoard';
+import UserManagement from './components/UserManagement';
 import LoadingSpinner from './components/LoadingSpinner';
 
 function App() {
@@ -14,7 +16,7 @@ function App() {
     clearError,
   } = useStore();
 
-  const [view, setView] = useState('projects'); // 'projects' | 'board'
+  const [view, setView] = useState('dashboard'); // 'dashboard' | 'projects' | 'board' | 'users'
 
   useEffect(() => {
     initializeApp();
@@ -22,7 +24,7 @@ function App() {
 
   useEffect(() => {
     // Cambiar a vista de tablero cuando se selecciona un proyecto
-    if (selectedProject) {
+    if (selectedProject && view !== 'board') {
       setView('board');
     }
   }, [selectedProject]);
@@ -30,6 +32,22 @@ function App() {
   if (isLoading) {
     return <LoadingSpinner />;
   }
+
+  // Renderizar vista según estado
+  const renderView = () => {
+    switch (view) {
+      case 'dashboard':
+        return <Dashboard setView={setView} />;
+      case 'projects':
+        return <ProjectList onViewBoard={() => setView('board')} />;
+      case 'board':
+        return <ProjectBoard onBackToProjects={() => setView('projects')} />;
+      case 'users':
+        return <UserManagement />;
+      default:
+        return <Dashboard />;
+    }
+  };
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-purple-50 via-pink-50 to-blue-50">
@@ -51,20 +69,16 @@ function App() {
           </div>
         )}
 
-        {view === 'projects' ? (
-          <ProjectList onViewBoard={() => setView('board')} />
-        ) : (
-          <ProjectBoard onBackToProjects={() => setView('projects')} />
-        )}
+        {renderView()}
       </main>
 
       {/* Footer */}
       <footer className="mt-12 py-6 text-center text-gray-600 text-sm">
         <p>
-          Prokpil Project Manager - Laboratorio de Innovación y Desarrollo
+          Prokpil Project Manager V2 - Laboratorio de Innovación y Desarrollo
         </p>
         <p className="mt-1 text-xs text-gray-500">
-          Prototipo funcional sin backend • Datos almacenados localmente en IndexedDB
+          Con Dashboard, Gestión de Usuarios y más • Datos en IndexedDB
         </p>
       </footer>
     </div>
